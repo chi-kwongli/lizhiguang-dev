@@ -34,20 +34,19 @@ function Test-AllowPath([string]$Path) {
 }
 
 function Get-StatusPaths {
-  $lines = @(Invoke-Git -Arguments @('status', '--porcelain=v1', '--untracked-files=all'))
-  $paths = @()
-  foreach ($lineObject in $lines) {
-    $line = $lineObject.ToString()
+  $text = @(Invoke-Git -Arguments @('status', '--porcelain=v1', '-z', '--untracked-files=all')) -join "`n"
+  $records = $text -split "`0"
+  for ($i = 0; $i -lt $records.Count; $i++) {
+    $line = $records[$i]
     if ($line.Length -lt 3) { continue }
-    $path = $line.Substring(3)
-    if ($path -match ' -> ') { $path = ($path -split ' -> ')[-1] }
-    $paths += $path
+    $line.Substring(3)
+    if ($line.Substring(0, 2) -match '[RC]') { $i++ } # -z puts the old rename path next.
   }
-  return $paths
 }
 
 function Get-StagedPaths {
-  return @(Invoke-Git -Arguments @('diff', '--cached', '--name-only')) | ForEach-Object { $_.ToString() }
+  $text = @(Invoke-Git -Arguments @('diff', '--cached', '--name-only', '-z')) -join "`n"
+  return @($text -split "`0" | Where-Object { $_ })
 }
 
 function Assert-StagedPathsSafe {
@@ -130,8 +129,8 @@ if ($hasAllowedWork) {
   }
 
   $allowRoots = @('SKILL.md', 'README.md', 'CHANGELOG.md', '.gitignore', 'agents', 'references', 'scripts', 'tests', 'docs')
-  $files = @(Invoke-Git -Arguments (@('ls-files', '--cached', '--others', '--exclude-standard', '--') + $allowRoots)) |
-    ForEach-Object { $_.ToString() } | Where-Object { Test-AllowPath $_ }
+  $fileText = @(Invoke-Git -Arguments (@('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--') + $allowRoots)) -join "`n"
+  $files = @($fileText -split "`0" | Where-Object { $_ -and (Test-AllowPath $_) } | Select-Object -Unique)
   if ($files.Count -gt 0) { $null = Invoke-Git -Arguments (@('add', '--') + $files) }
   Assert-StagedPathsSafe
   $pending = @(Get-StagedPaths)
