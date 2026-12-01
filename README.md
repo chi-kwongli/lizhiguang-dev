@@ -56,6 +56,22 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-auto-sync.ps1 -Remote
 powershell -ExecutionPolicy Bypass -File .\scripts\uninstall-auto-sync.ps1
 ```
 
+## 同步安全边界
+
+- 白名单：`SKILL.md`、`README.md`、`CHANGELOG.md`、`.gitignore`，以及 `agents/`、`references/`、`scripts/`、`tests/`、`docs/`。不要在这些目录内放秘密或本地业务数据。其他未跟踪文件不会被自动暂存；发现白名单外已暂存文件会停止同步。
+- 默认预期分支为 `main`。分支或 origin 地址不匹配会报错，不自动重命名分支或覆盖 origin，不强推。提交前先 fetch；远端领先/分叉时停止，需人工处理，不自动 merge/rebase。
+- 使用现有 Git Credential Manager 或 SSH 认证，子进程设置 `GIT_TERMINAL_PROMPT=0`、`GCM_INTERACTIVE=Never`，不管理 Token。失败仅记录退出码及处理提示，不收集 Git/认证助手原始输出。
+- 已领先提交仍会补推；没有白名单变化、没有领先提交时不提交。仅日志自身变化不再追加日志；提交/推送失败重试不会反复追加同一日志或制造重复提交。
+- 登录安装优先任务计划（失败重启、无运行时限），成功后删除同名旧 Startup 快捷方式；回退启动项使用当前脚本绝对路径及隐藏窗口。同一规范化仓库路径由互斥锁保证单实例。
+
+## 离线回归测试
+
+需 Windows PowerShell 5.1、Git 和 Python；只在指定目录创建全新隔离副本和本地 bare remote，不调用网络、不安装或启动真实监听器：
+
+```powershell
+python .\tests\test_auto_sync.py --artifacts D:\wwwroot\jkm-bi\.thinkrail\context\_skill-auto-sync
+```
+
 ## 更新日志
 
-每次自动同步会追加到 [CHANGELOG.md](CHANGELOG.md)，长期偏好仍记录在 `references/learning-log.md`。更新日志不记录密码、Token、Cookie 或业务数据。
+同步普通 skill 文件变化时追加到 [CHANGELOG.md](CHANGELOG.md)，长期偏好仍记录在 `references/learning-log.md`。更新日志不记录密码、Token、Cookie 或业务数据。

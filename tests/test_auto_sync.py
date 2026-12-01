@@ -103,6 +103,7 @@ class AutoSyncTests(unittest.TestCase):
         self.assertNotIn('private.txt', git(self.root, 'ls-tree', '-r', '--name-only', 'HEAD'))
         self.assertNotIn('ignored.log', git(self.root, 'ls-tree', '-r', '--name-only', 'HEAD'))
         self.assertEqual((self.root / 'references/learning-log.md').read_text(), 'preserve dirt\n')
+        self.assertEqual(git(self.remote, 'show', 'main:references/learning-log.md'), 'preserve dirt')
         duplicate = self.watcher('-Once')
         self.assertEqual(duplicate.wait(timeout=15), 0)
         (self.root / 'README.md').write_text('after start\n', encoding='utf-8')

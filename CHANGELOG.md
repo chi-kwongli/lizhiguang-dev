@@ -35,3 +35,5 @@
 - 2026-12-01 15:07:53 - 自动同步 skill 变更 - 文件：scripts/sync-github.ps1, scripts/watch-and-sync.ps1
 
 - 2026-12-01 15:09:37 - 自动同步 skill 变更 - 文件：scripts/sync-github.ps1, scripts/watch-and-sync.ps1
+
+- 2026-12-01 15:10:14 - 自动同步 skill 变更 - 文件：README.md, tests/test_auto_sync.py
