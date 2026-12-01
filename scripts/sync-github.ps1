@@ -29,7 +29,6 @@ function Invoke-Git {
 
 function Test-AllowPath([string]$Path) {
   $p = $Path.Replace('\', '/')
-  if ($p -ieq 'references/learning-log.md') { return $false }
   return ($p -ieq 'SKILL.md' -or $p -ieq 'README.md' -or $p -ieq 'CHANGELOG.md' -or
     $p -ieq '.gitignore' -or $p -match '^(agents|references|scripts|tests|docs)/')
 }
@@ -52,8 +51,7 @@ function Get-StagedPaths {
 
 function Assert-StagedPathsSafe {
   foreach ($path in @(Get-StagedPaths)) {
-    $normalized = $path.Replace('\', '/')
-    if (-not (Test-AllowPath $path) -and $normalized -ine 'references/learning-log.md') {
+    if (-not (Test-AllowPath $path)) {
       throw "检测到不在同步白名单中的已暂存文件，已安全停止：$path"
     }
   }
@@ -120,7 +118,7 @@ if ($divergence.Behind -gt 0) {
 }
 if ($hasAllowedWork) {
   $otherDirty = @($allowedDirty | Where-Object {
-      $_.Replace('\', '/') -ine 'CHANGELOG.md' -and $_.Replace('\', '/') -ine 'references/learning-log.md'
+      $_.Replace('\', '/') -ine 'CHANGELOG.md'
     })
   $changelogDirty = @($allDirty | Where-Object { $_.Replace('\', '/') -ieq 'CHANGELOG.md' }).Count -gt 0
   if (-not $SkipChangelog -and $otherDirty.Count -gt 0 -and -not $changelogDirty) {

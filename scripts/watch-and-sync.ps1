@@ -32,7 +32,6 @@ function Write-Log([string]$Message) {
 
 function Get-AllowedPath([string]$Path) {
   $p = $Path.Replace('\', '/')
-  if ($p -ieq 'references/learning-log.md') { return $false }
   return ($p -ieq 'SKILL.md' -or $p -ieq 'README.md' -or $p -ieq 'CHANGELOG.md' -or
     $p -ieq '.gitignore' -or $p -match '^(agents|references|scripts|tests|docs)/')
 }
