@@ -41,30 +41,31 @@ function Invoke-GitText([string[]]$Arguments) {
   $ErrorActionPreference = 'Continue'
   try { $result = @(& git -C $Root @Arguments 2>$null); $code = $LASTEXITCODE }
   finally { $ErrorActionPreference = $savedPreference }
+  $script:ProbeExitCode = $code
   if ($code -ne 0) { return $null }
   return $result
 }
 
 function Get-Signature {
-  $statusResult = @(& git -C $Root status --porcelain=v1 --untracked-files=all 2>$null)
-  if ($LASTEXITCODE -ne 0) { return 'GITERROR=status' }
-  $status = $statusResult |
-    ForEach-Object {
-      $line = $_.ToString()
-      if ($line.Length -ge 3) {
-        $path = $line.Substring(3)
-        if ($path -match ' -> ') { $path = ($path -split ' -> ')[-1] }
-        if (Get-AllowedPath $path) {
-          $file = Join-Path $Root $path
-          $version = if (Test-Path -LiteralPath $file -PathType Leaf) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash } else { 'deleted' }
-          "$line|$version"
-        }
-      }
+  $statusText = @(Invoke-GitText @('status', '--porcelain=v1', '-z', '--untracked-files=all')) -join "`n"
+  if ($script:ProbeExitCode -ne 0) { return 'GITERROR=status' }
+  $records = $statusText -split "`0"
+  $status = @(for ($i = 0; $i -lt $records.Count; $i++) {
+    $line = $records[$i]
+    if ($line.Length -lt 3) { continue }
+    $path = $line.Substring(3)
+    if ($line.Substring(0, 2) -match '[RC]') { $i++ }
+    if (Get-AllowedPath $path) {
+      $file = Join-Path $Root $path
+      $version = if (Test-Path -LiteralPath $file -PathType Leaf) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash } else { 'deleted' }
+      "$line|$version"
     }
+  })
   $head = @(Invoke-GitText @('rev-parse', '--verify', 'HEAD')) | Select-Object -First 1
   $remoteHead = @(Invoke-GitText @('rev-parse', '--verify', "refs/remotes/origin/$Branch")) | Select-Object -First 1
   $ahead = @(Invoke-GitText @('rev-list', '--count', "refs/remotes/origin/$Branch..HEAD")) | Select-Object -First 1
-  if ($null -eq $ahead) { $ahead = '0' }
+  if (-not $remoteHead -and $head) { $ahead = '1' }
+  elseif ($null -eq $ahead) { $ahead = '0' }
   $items = @($status) + @("HEAD=$head", "ORIGIN=$remoteHead", "AHEAD=$ahead")
   return (($items | ForEach-Object { $_.ToString() }) -join "`n")
 }
