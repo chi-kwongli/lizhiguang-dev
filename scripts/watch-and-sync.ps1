@@ -16,6 +16,10 @@ if (-not $LogPath) {
   $logDirectory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'lizhiguang-dev'
   $LogPath = Join-Path $logDirectory 'auto-sync.log'
 }
+$LogPath = [IO.Path]::GetFullPath($LogPath)
+if ($LogPath.StartsWith($Root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+  throw 'LogPath 必须位于 skill 仓库之外。'
+}
 $logDirectory = Split-Path -Parent $LogPath
 if (-not (Test-Path -LiteralPath $logDirectory)) { New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null }
 
@@ -111,9 +115,8 @@ try {
         $changedAt = Get-Date
         $retryAt = $changedAt
       } else {
-        $detail = (($output | ForEach-Object { $_.ToString() }) -join ' ').Trim()
-        if ($detail.Length -gt 500) { $detail = $detail.Substring(0, 500) }
-        Write-Log "自动同步失败（退出码 $exitCode），30 秒后重试：$detail"
+        # Raw child stderr may include Git URLs / credential-helper or hook secrets.
+        Write-Log "自动同步失败（退出码 $exitCode），30 秒后重试；请手动运行 sync-github.ps1 检查分支、远端、认证及 Git 配置。"
         $pending = $true
         $retryAt = (Get-Date).AddSeconds(30)
       }

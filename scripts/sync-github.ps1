@@ -20,11 +20,8 @@ function Invoke-Git {
   try { $output = @(& git @Arguments 2>&1); $script:LastGitExitCode = $LASTEXITCODE }
   finally { $ErrorActionPreference = $savedPreference }
   if ($script:LastGitExitCode -ne 0 -and -not $AllowFailure) {
-    $details = (($output | ForEach-Object { $_.ToString() }) -join ' ').Trim()
-    $details = $details -replace '(?i)(https?://)[^\s/@]+:[^\s/@]+@', '$1***:***@'
-    $details = $details -replace '(?i)(token|password|secret|authorization)[=:][^\s]+', '$1=***'
-    if ($details.Length -gt 300) { $details = $details.Substring(0, 300) }
-    throw "git 命令失败（退出码 $script:LastGitExitCode）：git $($Arguments -join ' ') $details"
+    # Git / credential helpers / hooks can emit credentials. Never echo their output or URLs.
+    throw "git $($Arguments[0]) 失败（退出码 $script:LastGitExitCode）。请手动检查认证、远端或 Git 配置。"
   }
   return $output
 }
@@ -121,10 +118,6 @@ $divergence = Get-Divergence $Branch
 if ($divergence.Behind -gt 0) {
   throw "远程分支 '$Branch' 含有本地没有的提交；不会自动合并或覆盖远程。"
 }
-if ($divergence.Ahead -gt 0 -and $divergence.Behind -gt 0) {
-  throw "本地分支 '$Branch' 与远程已分叉；不会自动合并或强推。"
-}
-
 if ($hasAllowedWork) {
   $otherDirty = @($allowedDirty | Where-Object {
       $_.Replace('\', '/') -ine 'CHANGELOG.md' -and $_.Replace('\', '/') -ine 'references/learning-log.md'

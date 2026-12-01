@@ -21,3 +21,5 @@
 - 2026-12-01 14:57:33 - 自动同步 skill 变更 - 文件：README.md, scripts/install-auto-sync.ps1, scripts/sync-github.ps1, scripts/uninstall-auto-sync.ps1, scripts/watch-and-sync.ps1
 
 - 2026-12-01 15:03:08 - 自动同步 skill 变更 - 文件：tests/test_auto_sync.py
+
+- 2026-12-01 15:04:46 - 自动同步 skill 变更 - 文件：scripts/sync-github.ps1, scripts/watch-and-sync.ps1
