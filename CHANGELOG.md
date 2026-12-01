@@ -17,3 +17,5 @@
 ## 2026-11-23
 
 - 新增多项目协作规则：项目目标不明确时先确认目标仓库，再开始修改。
+
+- 2026-12-01 14:57:33 - 自动同步 skill 变更 - 文件：README.md, scripts/install-auto-sync.ps1, scripts/sync-github.ps1, scripts/uninstall-auto-sync.ps1, scripts/watch-and-sync.ps1

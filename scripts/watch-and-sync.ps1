@@ -2,41 +2,127 @@
 param(
   [Parameter(Mandatory = $true)] [string]$Remote,
   [string]$Branch = 'main',
-  [int]$DebounceSeconds = 3
+  [int]$DebounceSeconds = 3,
+  [string]$LogPath = '',
+  [switch]$Once
 )
 
 $ErrorActionPreference = 'Stop'
-$Root = Split-Path -Parent $PSScriptRoot
+$env:GIT_TERMINAL_PROMPT = '0'
+$env:GCM_INTERACTIVE = 'Never'
+$Root = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $Sync = Join-Path $PSScriptRoot 'sync-github.ps1'
-$watcher = New-Object IO.FileSystemWatcher $Root
-$watcher.IncludeSubdirectories = $true
-$watcher.EnableRaisingEvents = $true
-$watcher.NotifyFilter = [IO.NotifyFilters]'FileName, LastWrite, Size, DirectoryName'
-$ignored = @('.git', '__pycache__', '.venv', 'node_modules')
-$pending = $false
-$lastEvent = Get-Date
+if (-not $LogPath) {
+  $logDirectory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'lizhiguang-dev'
+  $LogPath = Join-Path $logDirectory 'auto-sync.log'
+}
+$logDirectory = Split-Path -Parent $LogPath
+if (-not (Test-Path -LiteralPath $logDirectory)) { New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null }
 
-$action = {
-  $path = $Event.SourceEventArgs.FullPath
-  if ($ignored | Where-Object { $path -like "*\$_\*" -or $path -like "*\$_" }) { return }
-  $script:pending = $true
-  $script:lastEvent = Get-Date
+function Write-Log([string]$Message) {
+  $safe = $Message -replace '(?i)(https?://)[^\s/@]+:[^\s/@]+@', '$1***:***@'
+  $safe = $safe -replace '(?i)(token|password|secret|authorization)[=:][^\s]+', '$1=***'
+  Add-Content -LiteralPath $LogPath -Value ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $safe) -Encoding UTF8
 }
-foreach ($eventName in @('Created', 'Changed', 'Deleted', 'Renamed')) {
-  Register-ObjectEvent $watcher $eventName -Action $action | Out-Null
+
+function Get-AllowedPath([string]$Path) {
+  $p = $Path.Replace('\', '/')
+  if ($p -ieq 'references/learning-log.md') { return $false }
+  return ($p -ieq 'SKILL.md' -or $p -ieq 'README.md' -or $p -ieq 'CHANGELOG.md' -or
+    $p -ieq '.gitignore' -or $p -match '^(agents|references|scripts|tests|docs)/')
 }
-Write-Output "正在监听：$Root"
+
+function Invoke-GitText([string[]]$Arguments) {
+  $savedPreference = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try { $result = @(& git -C $Root @Arguments 2>$null); $code = $LASTEXITCODE }
+  finally { $ErrorActionPreference = $savedPreference }
+  if ($code -ne 0) { return $null }
+  return $result
+}
+
+function Get-Signature {
+  $statusResult = @(& git -C $Root status --porcelain=v1 --untracked-files=all 2>$null)
+  if ($LASTEXITCODE -ne 0) { return 'GITERROR=status' }
+  $status = $statusResult |
+    ForEach-Object {
+      $line = $_.ToString()
+      if ($line.Length -ge 3) {
+        $path = $line.Substring(3)
+        if ($path -match ' -> ') { $path = ($path -split ' -> ')[-1] }
+        if (Get-AllowedPath $path) {
+          $file = Join-Path $Root $path
+          $version = if (Test-Path -LiteralPath $file -PathType Leaf) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash } else { 'deleted' }
+          "$line|$version"
+        }
+      }
+    }
+  $head = @(Invoke-GitText @('rev-parse', '--verify', 'HEAD')) | Select-Object -First 1
+  $remoteHead = @(Invoke-GitText @('rev-parse', '--verify', "refs/remotes/origin/$Branch")) | Select-Object -First 1
+  $ahead = @(Invoke-GitText @('rev-list', '--count', "refs/remotes/origin/$Branch..HEAD")) | Select-Object -First 1
+  if ($null -eq $ahead) { $ahead = '0' }
+  $items = @($status) + @("HEAD=$head", "ORIGIN=$remoteHead", "AHEAD=$ahead")
+  return (($items | ForEach-Object { $_.ToString() }) -join "`n")
+}
+
+function Test-SignatureNeedsSync([string]$Signature) {
+  foreach ($line in ($Signature -split "`n")) {
+    if ($line -and $line -notmatch '^(HEAD|ORIGIN)=' -and $line -notmatch '^AHEAD=0$') { return $true }
+    if ($line -match '^AHEAD=([1-9][0-9]*)$') { return $true }
+  }
+  return $false
+}
+
+# A named mutex prevents a task and a Startup fallback from syncing this same root twice.
+$sha = [Security.Cryptography.SHA256]::Create()
+$mutexRoot = ((Resolve-Path -LiteralPath $Root).Path).TrimEnd('\').ToLowerInvariant()
+$hash = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($mutexRoot))).Replace('-', '')).Substring(0, 24)
+$mutex = New-Object Threading.Mutex($false, "Local\lizhiguang-dev-auto-sync-$hash")
+try {
+  if (-not $mutex.WaitOne(0)) { Write-Log '已有另一个监听进程运行，退出。'; exit 0 }
+} catch [Threading.AbandonedMutexException] { }
+
+$previous = Get-Signature
+$pending = Test-SignatureNeedsSync $previous
+$changedAt = Get-Date
+$retryAt = Get-Date
+Write-Log "开始监听：$Root"
 try {
   while ($true) {
-    Start-Sleep -Seconds 1
-    if ($pending -and ((Get-Date) - $lastEvent).TotalSeconds -ge $DebounceSeconds) {
-      $pending = $false
-      try {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $Sync -Remote $Remote -Branch $Branch
-      } catch { Write-Warning "自动同步失败：$($_.Exception.Message)" }
+    $now = Get-Date
+    $current = Get-Signature
+    if ($current -ne $previous) {
+      $previous = $current
+      $pending = $true
+      $changedAt = $now
     }
+
+    $shouldTry = $pending -and (($now - $changedAt).TotalSeconds -ge [Math]::Max(0, $DebounceSeconds)) -and ($now -ge $retryAt)
+    if ($shouldTry) {
+      $args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Sync, '-Branch', $Branch, '-Remote', $Remote)
+      $savedPreference = $ErrorActionPreference
+      $ErrorActionPreference = 'Continue'
+      try { $output = @(& powershell.exe @args 2>&1); $exitCode = $LASTEXITCODE }
+      finally { $ErrorActionPreference = $savedPreference }
+      if ($exitCode -eq 0) {
+        Write-Log (($output | ForEach-Object { $_.ToString() }) -join ' ')
+        $previous = Get-Signature
+        $pending = Test-SignatureNeedsSync $previous
+        $changedAt = Get-Date
+        $retryAt = $changedAt
+      } else {
+        $detail = (($output | ForEach-Object { $_.ToString() }) -join ' ').Trim()
+        if ($detail.Length -gt 500) { $detail = $detail.Substring(0, 500) }
+        Write-Log "自动同步失败（退出码 $exitCode），30 秒后重试：$detail"
+        $pending = $true
+        $retryAt = (Get-Date).AddSeconds(30)
+      }
+      if ($Once) { break }
+    } elseif ($Once -and -not $pending) {
+      break
+    }
+    Start-Sleep -Seconds 1
   }
 } finally {
-  $watcher.EnableRaisingEvents = $false
-  $watcher.Dispose()
+  if ($mutex) { $mutex.ReleaseMutex(); $mutex.Dispose() }
 }
