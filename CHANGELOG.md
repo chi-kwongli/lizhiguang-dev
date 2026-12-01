@@ -29,3 +29,5 @@
 - 2026-12-01 15:05:30 - 自动同步 skill 变更 - 文件：scripts/watch-and-sync.ps1
 
 - 2026-12-01 15:05:53 - 自动同步 skill 变更 - 文件：scripts/install-auto-sync.ps1
+
+- 2026-12-01 15:06:09 - 自动同步 skill 变更 - 文件：tests/test_auto_sync.py

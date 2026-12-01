@@ -153,7 +153,40 @@ class AutoSyncTests(unittest.TestCase):
         self.assertEqual(self.head(), original)
         self.assertEqual((self.root / 'CHANGELOG.md').read_text(), '# Changes\n')
 
-    def test_remote_advance_before_commit_and_changelog_only(self):
+    def test_dirty_push_failure_retry_and_changelog_only(self):
+        hook = self.remote / 'hooks/pre-receive'
+        hook.write_text('#!/bin/sh\necho opaque-hook-secret >&2\nexit 1\n', encoding='utf-8', newline='\n')
+        (self.root / 'SKILL.md').write_text('dirty before failed push', encoding='utf-8')
+        result = self.sync()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b'opaque-hook-secret', result.stderr + result.stdout)
+        committed = self.head()
+        changelog = (self.root / 'CHANGELOG.md').read_bytes()
+        self.assertNotEqual(self.sync().returncode, 0)
+        self.assertEqual(self.head(), committed)
+        self.assertEqual((self.root / 'CHANGELOG.md').read_bytes(), changelog)
+        hook.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8', newline='\n')
+        self.assertEqual(self.sync().returncode, 0)
+        self.assertEqual(self.head(), committed)
+        self.assertEqual(self.remote_head(), committed)
+        (self.root / 'CHANGELOG.md').write_text('manual changelog only\n', encoding='utf-8')
+        self.assertEqual(self.sync().returncode, 0)
+        self.assertEqual((self.root / 'CHANGELOG.md').read_text(), 'manual changelog only\n')
+        final = self.head()
+        self.assertEqual(self.sync().returncode, 0)
+        self.assertEqual(self.head(), final)
+
+    def test_unicode_space_paths_and_external_log_guard(self):
+        (self.root / 'docs').mkdir()
+        name = 'docs/中文 file.md'
+        (self.root / name).write_text('unicode path', encoding='utf-8')
+        self.assertEqual(self.sync().returncode, 0)
+        self.assertIn('unicode path', git(self.root, 'show', 'HEAD:' + name))
+        command = self.command('watch-and-sync.ps1', '-Once', '-LogPath', str(self.root / 'bad.log'))
+        self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        self.assertFalse((self.root / 'bad.log').exists())
+
+    def test_remote_advance_before_commit(self):
         peer = self.base / 'peer'
         git(self.base, 'clone', str(self.remote), str(peer))
         git(peer, 'config', 'user.name', 'Peer')
