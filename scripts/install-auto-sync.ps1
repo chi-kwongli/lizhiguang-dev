@@ -14,7 +14,7 @@ if (-not (Test-Path -LiteralPath $watcher)) { throw "找不到监听脚本：$wa
 function Quote-Argument([string]$Value) {
   return '"' + ($Value -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
 }
-$arguments = '-NoProfile -ExecutionPolicy Bypass -File ' + (Quote-Argument $watcher) +
+$arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ' + (Quote-Argument $watcher) +
   ' -Remote ' + (Quote-Argument $Remote) + ' -Branch ' + (Quote-Argument $Branch) +
   " -DebounceSeconds $DebounceSeconds"
 $workingDirectory = Split-Path -Parent (Split-Path -Parent $watcher)
